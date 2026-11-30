@@ -1,0 +1,58 @@
+# ==============================================================================
+# Unified Power Format (UPF 2.0) Power Intent for AI Accelerator
+# Defines Power Domains, Power Switches, and Isolation logic
+# ==============================================================================
+
+# 1. Declare Power Domains
+# Always-On Main Domain (Controller, Buffers, and IO registers)
+create_power_domain PD_TOP
+
+# Switchable Domain for the Systolic Array (can be powered down to save leakage)
+create_power_domain PD_ARRAY -elements {u_array}
+
+# 2. Declare Power Ports & Nets
+create_supply_port VDD
+create_supply_port VSS
+create_supply_port VDD_GATED
+
+create_supply_net VDD -domain PD_TOP
+create_supply_net VSS -domain PD_TOP
+
+create_supply_net VDD       -domain PD_ARRAY -reuse
+create_supply_net VDD_GATED -domain PD_ARRAY
+create_supply_net VSS       -domain PD_ARRAY -reuse
+
+# Connect top level supply ports to nets
+connect_supply_net VDD -ports VDD
+connect_supply_net VSS -ports VSS
+
+# Set primary supplies for each domain
+set_domain_supply_net PD_TOP   -primary_vdd VDD       -primary_vss VSS
+set_domain_supply_net PD_ARRAY -primary_vdd VDD_GATED -primary_vss VSS
+
+# 3. Define Power Switch for PD_ARRAY
+# Gated VDD is switched on/off using control signal 'busy' from the controller
+create_power_switch SW_ARRAY \
+    -domain PD_ARRAY \
+    -input_supply_port {VDD_in VDD} \
+    -output_supply_port {VDD_out VDD_GATED} \
+    -control_port {switch_ctrl busy} \
+    -on_state {ON_STATE VDD_in {switch_ctrl}}
+
+# 4. Define Isolation Strategy
+# Outputs from the power-gated array (out_psum_col0..3) must be isolated 
+# to prevent floating inputs at PD_TOP during power-off.
+# Outputs are clamped to 0 (logical low) when idle/power-down.
+create_isolation ISO_ARRAY_OUT \
+    -domain PD_ARRAY \
+    -isolation_power_net VDD \
+    -isolation_ground_net VSS \
+    -clamp_value 0 \
+    -applies_to outputs
+
+# Apply isolation control signal (enable when busy is low/idle)
+set_isolation_control ISO_ARRAY_OUT \
+    -domain PD_ARRAY \
+    -isolation_signal busy \
+    -isolation_sense low \
+    -location parent
